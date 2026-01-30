@@ -1,0 +1,72 @@
+name: Build and Push Docker Image
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # ✅ Ensure push permissions
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v2
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v2
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ secrets.DOCKER_USERNAME }}/kairosbackend:latest  # ✅ Fixed typo
+
+  push-to-github:
+    runs-on: ubuntu-latest
+    needs: build-and-push  # ✅ Runs only after the Docker image is pushed
+    permissions:
+      contents: write  # ✅ Ensure repo push permissions
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Push changes to GitHub
+        run: |
+          git config --global user.email "actions@github.com"
+          git config --global user.name "github-actions"
+          git remote set-url origin https://github.com/ArdenDiago/KairosBackend2025.git
+
+          git fetch origin
+          git add .
+          
+          # ✅ Prevent commit error when no changes exist
+          git diff --quiet && echo "No changes to commit" || git commit -m "Automated commit from GitHub Actions"
+
+          git push origin main
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  restart-server:
+    runs-on: ubuntu-latest
+    needs: push-to-github  # ✅ Runs only after GitHub push is completed
+    steps:
+      - name: Restarting the server
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            kubectl rollout restart deployment kairos-backend
+            kubectl rollout restart deployment frontend-deployment
+            kubectl rollout restart deployment nginx  # ✅ Fixed syntax
